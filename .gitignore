@@ -38,3 +38,10 @@ run/
 **/src/generated/**/.cache/
 repo/
 !**/src/**/repo/
+
+# Local MDK snapshots and development data
+/mdk-backup-*/
+/run-*/
+/saves/
+/logs/
+/crash-reports/
