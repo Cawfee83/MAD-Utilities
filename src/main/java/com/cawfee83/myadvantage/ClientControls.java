@@ -21,6 +21,25 @@ public final class ClientControls {
     @EventBusSubscriber(modid = MyAdvantage.ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
     public static final class Ticks {
         private static boolean sent;
+
+        @SubscribeEvent public static void tunnelMode(net.neoforged.neoforge.client.event.InputEvent.Key event) {
+            if (event.getAction() != GLFW.GLFW_PRESS || (event.getModifiers() & GLFW.GLFW_MOD_ALT) == 0) return;
+            int key = event.getKey();
+            if (key != GLFW.GLFW_KEY_LEFT_BRACKET && key != GLFW.GLFW_KEY_RIGHT_BRACKET) return;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.screen != null || mc.player == null || mc.level == null || mc.player.isSpectator()) return;
+
+            // With two modes, cycling in either direction selects the other one.
+            Settings.STOP_AT_OPENING = !Settings.STOP_AT_OPENING;
+            String label = Settings.STOP_AT_OPENING ? "Tunnel: Stop at opening" : "Tunnel: Long distance";
+            try {
+                Settings.save();
+            } catch (IllegalStateException ex) {
+                label += " (could not save)";
+            }
+            mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal(label), true);
+        }
+
         @SubscribeEvent public static void attack(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
             Minecraft mc = Minecraft.getInstance();
             if (!event.isAttack() || mc.player == null || mc.screen != null || !alt() || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit) || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;

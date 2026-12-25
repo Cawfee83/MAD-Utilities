@@ -39,7 +39,7 @@ public final class SettingsScreen extends Screen {
         addRenderableWidget(Button.builder(label("Area tilling",tilling),b->{tilling=!tilling;b.setMessage(label("Area tilling",tilling));}).bounds(x,y+120,220,20).build());
         addRenderableWidget(Button.builder(mode(),b->{stop=!stop;b.setMessage(mode());})
             .bounds(x,y+144,220,20).tooltip(net.minecraft.client.gui.components.Tooltip.create(
-                Component.literal("Stop before the first two-block-high opening, including torch-lit tunnels and caves."))).build());
+                Component.literal("Alt + [ or ] switches modes in game. Stop at opening ends excavation before the first two-block-high opening, including torch-lit tunnels and caves."))).build());
         addRenderableWidget(Button.builder(Component.literal("Defaults"),b->{length=32;minLight=7;stop=false;lighting=preview=plug=tilling=true;rebuildWidgets();}).bounds(x,y+170,70,20).build());
         addRenderableWidget(Button.builder(Component.literal("Cancel"),b->onClose()).bounds(x+75,y+170,70,20).build());
         addRenderableWidget(Button.builder(Component.literal("Save"),b->save()).bounds(x+150,y+170,70,20).build());
