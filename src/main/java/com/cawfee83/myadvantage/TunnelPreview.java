@@ -26,6 +26,7 @@ public final class TunnelPreview {
     private static net.minecraft.client.multiplayer.ClientLevel lastLevel;
     private static net.minecraft.world.item.ItemStack lastTool = net.minecraft.world.item.ItemStack.EMPTY;
     private static int lastLength;
+    private static boolean lastStop;
     private static long lastRefresh;
     @SubscribeEvent public static void render(RenderLevelStageEvent e){
         if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||!Settings.PREVIEW)return;
@@ -34,17 +35,18 @@ public final class TunnelPreview {
         Direction dir=mc.player.getDirection();
         long now=System.nanoTime();
         var tool=mc.player.getMainHandItem();
-        if(lastLevel!=mc.level||!hit.getBlockPos().equals(lastTarget)||dir!=lastDirection||!net.minecraft.world.item.ItemStack.matches(tool,lastTool)||lastLength!=Settings.LENGTH||now-lastRefresh>=250_000_000L){
+        if(lastLevel!=mc.level||!hit.getBlockPos().equals(lastTarget)||dir!=lastDirection||!net.minecraft.world.item.ItemStack.matches(tool,lastTool)||lastStop!=Settings.STOP_AT_OPENING||lastLength!=Settings.LENGTH||now-lastRefresh>=250_000_000L){
         List<Outline> boxes=new ArrayList<>();
         for(int i=0;i<Settings.LENGTH;i++){
             BlockPos top=hit.getBlockPos().relative(dir,i);
             BlockPos bottom=top.below();
             if(!mc.level.hasChunkAt(top)||!mc.level.hasChunkAt(bottom))break;
+            if(Settings.STOP_AT_OPENING&&Tunnel.opening(mc.level,top))break;
             boolean a=eligible(mc,top), b=eligible(mc,bottom);
             boxes.add(new Outline(top,a?0xAA55EE88:0xDDF05252));
             boxes.add(new Outline(bottom,b?0xAA55EE88:0xDDF05252));
         }
-        cached=List.copyOf(boxes);lastTarget=hit.getBlockPos();lastDirection=dir;lastLevel=mc.level;lastTool=tool.copy();lastLength=Settings.LENGTH;lastRefresh=now;
+        cached=List.copyOf(boxes);lastTarget=hit.getBlockPos();lastDirection=dir;lastLevel=mc.level;lastTool=tool.copy();lastStop=Settings.STOP_AT_OPENING;lastLength=Settings.LENGTH;lastRefresh=now;
         }
         if(cached.isEmpty())return;
         Vec3 cam=e.getCamera().getPosition();

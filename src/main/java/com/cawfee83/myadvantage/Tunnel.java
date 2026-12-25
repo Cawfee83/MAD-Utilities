@@ -33,17 +33,24 @@ public final class Tunnel {
     private static final Direction[] WALLS={Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
     private static final class Job {
         final ServerLevel level; final BlockPos start; final Direction direction; final ItemStack tool;
+        final boolean stopAtOpening;
+        int pendingDark=-1;
         int index=0, wait=0, litThrough=0, placements=0; boolean finishing=false, noTorches=false; BlockPos breaking; int xp;
-        Job(ServerPlayer p,BlockPos start){this.level=p.serverLevel();this.start=start;this.direction=p.getDirection();this.tool=p.getMainHandItem();}
+        Job(ServerPlayer p,BlockPos start,boolean stop){this.stopAtOpening=stop;this.level=p.serverLevel();this.start=start;this.direction=p.getDirection();this.tool=p.getMainHandItem();}
         BlockPos top(int i){return start.relative(direction,i);}
     }
     static boolean natural(BlockState state){return !state.hasBlockEntity() && (state.is(NATURAL)||state.is(ORES));}
-    static void start(ServerPlayer p){
+    static boolean opening(net.minecraft.world.level.Level level,BlockPos top){
+        BlockPos feet=top.below();
+        return level.getBlockState(top).getCollisionShape(level,top).isEmpty()
+            && level.getBlockState(feet).getCollisionShape(level,feet).isEmpty();
+    }
+    static void start(ServerPlayer p,boolean stop){
         if(jobs.containsKey(p.getUUID()) || !p.isAlive() || p.isSpectator() || !p.getAbilities().mayBuild || p.getMainHandItem().isEmpty())return;
         if(!(p.pick(p.blockInteractionRange(),0,false) instanceof BlockHitResult hit)||hit.getType()!=HitResult.Type.BLOCK)return;
         BlockPos pos=hit.getBlockPos();
         if(!accessible(p,p.serverLevel(),pos) || !accessible(p,p.serverLevel(),pos.below()))return;
-        jobs.put(p.getUUID(),new Job(p,pos));
+        jobs.put(p.getUUID(),new Job(p,pos,stop));
     }
     static boolean accessible(ServerPlayer p,ServerLevel l,BlockPos pos){
         return l.hasChunkAt(pos)&&l.mayInteract(p,pos)&&l.getWorldBorder().isWithinBounds(pos)&&!l.isOutsideBuildHeight(pos);
@@ -69,31 +76,64 @@ public final class Tunnel {
         if(j.wait>0){j.wait--;return;}
         if(!j.finishing){
             BlockPos top=j.top(j.index);
-            if(j.index>=Settings.LENGTH||!accessible(p,j.level,top)||!accessible(p,j.level,top.below())||!LavaPlug.secure(p,top,j.direction))j.finishing=true;
+            if(j.index>=Settings.LENGTH||!accessible(p,j.level,top)||!accessible(p,j.level,top.below()))
+                j.finishing=true;
+            else if(j.stopAtOpening&&opening(j.level,top))j.finishing=true;
             else {
+                // Forward fluid seals can turn an opening into solid cobble.
+                // Remember that boundary before securing the last rock face.
+                BlockPos next=top.relative(j.direction);
+                boolean boundary=j.stopAtOpening&&j.index+1<Settings.LENGTH
+                    &&accessible(p,j.level,next)&&accessible(p,j.level,next.below())&&opening(j.level,next);
+                if(!LavaPlug.secure(p,top,j.direction)){j.finishing=true;return;}
                 boolean success=reinforceCeiling(p,j,top)&&!j.tool.isEmpty()&&p.getMainHandItem()==j.tool&&mine(p,j,top)&&!j.tool.isEmpty()&&p.getMainHandItem()==j.tool&&mine(p,j,top.below());
                 if(success)j.index++;else j.finishing=true;
-                if(j.index>=Settings.LENGTH)j.finishing=true;
+                if(boundary||j.index>=Settings.LENGTH)j.finishing=true;
                 j.wait=1;
                 return;
             }
         }
         // Lighting pass after excavation. Wait between placements for light propagation.
         if(Settings.LIGHTING && !j.noTorches && j.litThrough<j.index && j.placements<j.index){
-            while(j.litThrough<j.index && (!j.level.getBlockState(j.top(j.litThrough).below()).isAir()||j.level.getBrightness(LightLayer.BLOCK,j.top(j.litThrough).below())>=Settings.MIN_LIGHT))j.litThrough++;
+            while(j.litThrough<j.index&&!needsLight(j,j.litThrough))j.litThrough++;
             if(j.litThrough<j.index){
                 int dark=j.litThrough;
+                // Require a stable low reading after block updates. Never use an
+                // already-lit section as the destination for a new torch.
+                if(j.pendingDark!=dark){j.pendingDark=dark;j.wait=3;return;}
+                j.pendingDark=-1;
+                int end=dark;
+                while(end+1<j.index&&end-dark<14-Settings.MIN_LIGHT&&needsLight(j,end+1))end++;
                 boolean placed=false;
-                // Prefer wall torches throughout the viable lighting range before considering floors.
-                for(int i=Math.min(j.index-1,dark+13-Settings.MIN_LIGHT);i>=dark;i--){if(light(p,j.top(i),j.direction,i-dark,false)){placed=true;break;}}
+                for(int i=Math.min(end,dark+13-Settings.MIN_LIGHT);i>=dark;i--){if(light(p,j.top(i),j.direction,i-dark,false)){placed=true;break;}}
                 if(!placed){
-                    for(int i=Math.min(j.index-1,dark+14-Settings.MIN_LIGHT);i>=dark;i--){if(light(p,j.top(i),j.direction,i-dark,true)){placed=true;break;}}
+                    for(int i=end;i>=dark;i--){if(light(p,j.top(i),j.direction,i-dark,true)){placed=true;break;}}
                 }
                 if(!placed){j.noTorches=true;p.displayClientMessage(Component.literal("MyAdvantage: unable to light remaining tunnel."),true);}
                 else {j.placements++;j.wait=4;return;}
             }
         }
         jobs.remove(p.getUUID());
+    }
+    private static boolean needsLight(Job j,int index){
+        var level=j.level;
+        BlockPos feet=j.top(index).below();
+        if(!level.hasChunkAt(feet)||!level.getBlockState(feet).isAir()
+            ||level.getBrightness(LightLayer.BLOCK,feet)>=Settings.MIN_LIGHT)return false;
+        // Direct torch light along a clear straight passage is a lower bound
+        // while the lighting engine catches up. Never infer through walls.
+        for(int sign:new int[]{-1,1}){
+            for(int d=0;d<=14-Settings.MIN_LIGHT;d++){
+                var q=feet.relative(j.direction,sign*d);
+                if(!level.hasChunkAt(q))break;
+                var low=level.getBlockState(q);
+                if(low.is(Blocks.TORCH)||low.is(Blocks.WALL_TORCH))return false;
+                if(!low.isAir())break;
+                var high=level.getBlockState(q.above());
+                if(d<=13-Settings.MIN_LIGHT&&(high.is(Blocks.WALL_TORCH)||high.is(Blocks.TORCH)))return false;
+            }
+        }
+        return true;
     }
     private static boolean lavaNearby(ServerLevel l,BlockPos pos){
         for(Direction d:Direction.values())if(l.getFluidState(pos.relative(d)).is(net.minecraft.tags.FluidTags.LAVA))return true;

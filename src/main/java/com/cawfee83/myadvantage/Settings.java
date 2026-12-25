@@ -4,9 +4,11 @@ import java.util.Properties;
 import net.neoforged.fml.loading.FMLPaths;
 final class Settings {
     static int LENGTH=32, MIN_LIGHT=7;
+    static boolean STOP_AT_OPENING=false;
     static boolean LIGHTING=true, PREVIEW=true, PLUG_LAVA=true, TILLING=true;
     static void save(){
         Properties p=new Properties();
+        p.setProperty("stopAtOpening",Boolean.toString(STOP_AT_OPENING));
         p.setProperty("tunnelLength",Integer.toString(LENGTH));
         p.setProperty("minimumTunnelLight",Integer.toString(MIN_LIGHT));
         p.setProperty("automaticLighting",Boolean.toString(LIGHTING));
@@ -22,6 +24,7 @@ final class Settings {
         try {
             if(Files.exists(path)){try(var in=Files.newInputStream(path)){props.load(in);}}
             else {props.setProperty("tunnelLength","32");props.setProperty("automaticLighting","true");try(var out=Files.newOutputStream(path)){props.store(out,"MyAdvantage temporary settings; restart after changes");}}
+            STOP_AT_OPENING=Boolean.parseBoolean(props.getProperty("stopAtOpening","false"));
             LENGTH=Math.max(1,Math.min(64,Integer.parseInt(props.getProperty("tunnelLength","32"))));
             MIN_LIGHT=Math.max(1,Math.min(13,Integer.parseInt(props.getProperty("minimumTunnelLight","7"))));
             LIGHTING=Boolean.parseBoolean(props.getProperty("automaticLighting","true"));

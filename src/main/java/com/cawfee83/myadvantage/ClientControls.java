@@ -26,7 +26,7 @@ public final class ClientControls {
             if (!event.isAttack() || mc.player == null || mc.screen != null || !alt() || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit) || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
             event.setCanceled(true);
             event.setSwingHand(false);
-            if (!sent) { sent = true; PacketDistributor.sendToServer(new TunnelRequest()); }
+            if (!sent) { sent = true; PacketDistributor.sendToServer(new TunnelRequest(Settings.STOP_AT_OPENING)); }
         }
         static boolean alt() {
             long window = Minecraft.getInstance().getWindow().getWindow();
