@@ -27,7 +27,6 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 @EventBusSubscriber(modid=MyAdvantage.ID, bus=EventBusSubscriber.Bus.GAME)
 public final class Tunnel {
-    static final TagKey<Block> NATURAL=TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(MyAdvantage.ID,"excavatable"));
     static final TagKey<Block> ORES=TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("c","ores"));
     private static final Map<UUID,Job> jobs=new HashMap<>();
     private static final Direction[] WALLS={Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
@@ -52,7 +51,9 @@ public final class Tunnel {
         }
         BlockPos top(int i){return start.relative(direction,i);}
     }
-    static boolean natural(BlockState state){return !state.hasBlockEntity() && (state.is(NATURAL)||state.is(ORES));}
+    static boolean tunnelTorch(BlockState s){
+        return s.is(Blocks.TORCH)||s.is(Blocks.WALL_TORCH);
+    }
     static boolean opening(net.minecraft.world.level.Level level,BlockPos top){
         BlockPos feet=top.below();
         return level.getBlockState(top).getCollisionShape(level,top).isEmpty()
@@ -113,12 +114,25 @@ public final class Tunnel {
     @SubscribeEvent public static void death(net.neoforged.neoforge.event.entity.living.LivingDeathEvent e){
         if(e.getEntity() instanceof ServerPlayer p)finish(p);
     }
+    // Following an excavation is fine. Only cancel when away from the whole worked path.
+    private static boolean nearby(ServerPlayer p,Job j){
+        if(p.distanceToSqr(Vec3.atCenterOf(j.start))<=100)return true;
+        for(int i=0;i<j.index;i++){
+            BlockPos pos=j.mode.walkableTunnel()?j.top(i):j.targets.get(i).pos();
+            if(p.distanceToSqr(Vec3.atCenterOf(pos))<=100)return true;
+        }
+        return false;
+    }
+    private static void notice(ServerPlayer p,String text){
+        p.displayClientMessage(Component.literal("MyAdvantage: "+text),true);
+    }
     private static boolean ready(ServerPlayer p,Job j){
         return j.mined<j.limit&&p.getMainHandItem()==j.tool&&!j.tool.isEmpty();
     }
     private static void advanceTunnel(ServerPlayer p,Job j){
         BlockPos top=j.top(j.index);
         if(j.index>=Settings.LENGTH||!accessible(p,j.level,top)||!accessible(p,j.level,top.below())){
+            notice(p,"Tunnel length or world boundary reached.");
             j.finishing=true;
             return;
         }
@@ -130,16 +144,16 @@ public final class Tunnel {
                 &&accessible(p,j.level,next)&&accessible(p,j.level,next.below())&&opening(j.level,next);
             if(!LavaPlug.secure(p,top,j.direction)){j.finishing=true;return;}
             int before=j.mined;
-            if(!reinforceCeiling(p,j,top)){j.finishing=true;return;}
+            if(!reinforceCeiling(p,j,top)){notice(p,"Ceiling reinforcement failed.");j.finishing=true;return;}
             j.phase=1;
             if(before!=j.mined)return;
         }
         if(j.phase==1){
-            if(!mine(p,j,top)){j.finishing=true;return;}
+            if(!mine(p,j,top)){notice(p,"Unable to break upper tunnel block.");j.finishing=true;return;}
             j.phase=2;
             return;
         }
-        if(!mine(p,j,top.below())){j.finishing=true;return;}
+        if(!mine(p,j,top.below())){notice(p,"Unable to break lower tunnel block.");j.finishing=true;return;}
         j.phase=0;
         j.index++;
         j.finishing=j.boundary||j.index>=Settings.LENGTH;
@@ -147,8 +161,15 @@ public final class Tunnel {
     @SubscribeEvent public static void tick(PlayerTickEvent.Post event){
         if(!(event.getEntity() instanceof ServerPlayer p))return;
         Job j=jobs.get(p.getUUID());if(j==null)return;
-        if(!p.isAlive()||p.isSpectator()||!p.getAbilities().mayBuild||p.serverLevel()!=j.level
-            ||p.distanceToSqr(Vec3.atCenterOf(j.start))>100||p.getMainHandItem()!=j.tool||j.tool.isEmpty()){
+        if(!p.isAlive()||p.isSpectator()||!p.getAbilities().mayBuild||p.serverLevel()!=j.level){
+            finish(p);return;
+        }
+        if(p.getMainHandItem()!=j.tool||j.tool.isEmpty()){
+            notice(p,"Tool changed or broke.");
+            finish(p);return;
+        }
+        if(!nearby(p,j)){
+            notice(p,"Too far from excavation.");
             finish(p);return;
         }
         if(j.wait>0){j.wait--;return;}
@@ -156,14 +177,30 @@ public final class Tunnel {
             if(!ready(p,j)||j.index>=j.targets.size()){finish(p);return;}
             var target=j.targets.get(j.index++);
             var pos=target.pos();
-            if(!accessible(p,j.level,pos)||!j.level.getBlockState(pos).is(target.block())
-                    ||!mine(p,j,pos)||j.index==j.targets.size())finish(p);
+            if(!accessible(p,j.level,pos)){
+                notice(p,"Unloaded or protected block at "+pos.toShortString());
+                finish(p);return;
+            }
+            var state=j.level.getBlockState(pos);
+            if(!state.is(target.block())){
+                // A neighbor update may have already popped a queued plant or torch.
+                // Never break its replacement. Linear patterns must still stop at gaps.
+                if(j.mode==DigMode.BORE||j.mode==DigMode.UP||j.mode==DigMode.DOWN){
+                    notice(p,"Path changed at "+pos.toShortString());
+                    finish(p);return;
+                }
+            }else if(!mine(p,j,pos)){
+                notice(p,"Cannot harvest "+state.getBlock().getName().getString()+" at "+pos.toShortString());
+                finish(p);return;
+            }
+            if(j.index==j.targets.size())finish(p);
             return;
         }
         if(!j.finishing&&ready(p,j)){
             advanceTunnel(p,j);
             return;
         }
+        if(!j.finishing&&j.mined>=j.limit)notice(p,"Reached "+j.limit+" block limit.");
         j.finishing=true;
         // Lighting pass after excavation. Wait between placements for light propagation.
         if(Settings.LIGHTING && !j.noTorches && j.litThrough<j.index && j.placements<j.index){
@@ -214,26 +251,23 @@ public final class Tunnel {
     private static boolean mine(ServerPlayer p,Job j,BlockPos pos){
         if(!accessible(p,j.level,pos))return false;
         BlockState state=j.level.getBlockState(pos);
-        if(j.mode==DigMode.SHAPELESS){
-            // Recheck modded tool eligibility at break time, including block entities.
-            if(!Excavation.shapelessHarvestable(p,j.level,pos,state))return false;
-        }else{
-            if(!eligible(p,j.level,pos))return j.mode.walkableTunnel();
-            if(state.isAir())return true;
+        if(j.mode.walkableTunnel()){
+            if(state.isAir()||tunnelTorch(state))return true;
             if(LavaPlug.fluid(state))return Settings.PLUG_LAVA && j.level.setBlock(pos,Blocks.AIR.defaultBlockState(),3);
         }
+        if(!Excavation.harvestable(p,j.level,pos,state))return j.mode.walkableTunnel();
         if(!ready(p,j))return false;
         j.breaking=pos;
         try {boolean ok=p.gameMode.destroyBlock(pos);if(ok){j.mined++;j.level.levelEvent(2001,pos,Block.getId(state));p.swing(net.minecraft.world.InteractionHand.MAIN_HAND,true);}return ok;}
         finally{j.breaking=null;}
     }
-    // Replace only natural, harvestable falling terrain directly above a slice.
+    // Replace only harvestable falling terrain directly above a slice.
     // Reserve the filler before harvesting, and finish support even if the tool breaks.
     private static boolean reinforceCeiling(ServerPlayer p,Job j,BlockPos top){
         BlockPos ceiling=top.above();
         if(!accessible(p,j.level,ceiling))return true;
         BlockState state=j.level.getBlockState(ceiling);
-        if(!(state.getBlock() instanceof FallingBlock)||!natural(state)||!eligible(p,j.level,ceiling))return true;
+        if(!(state.getBlock() instanceof FallingBlock)||state.hasBlockEntity()||state.is(net.minecraft.tags.BlockTags.ANVIL)||!eligible(p,j.level,ceiling))return true;
         if(!eligible(p,j.level,top)||!eligible(p,j.level,top.below()))return true;
         boolean creative=p.getAbilities().instabuild;
         var source=creative?null:TorchSupply.find(p,s->s.is(Items.COBBLESTONE));

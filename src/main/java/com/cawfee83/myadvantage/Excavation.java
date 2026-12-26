@@ -18,9 +18,8 @@ final class Excavation {
     private final Player player;
     private final Level level;
     private final int limit;
-    private final DigMode mode;
 
-    static boolean shapelessHarvestable(Player p,Level level,BlockPos pos,BlockState s){
+    static boolean harvestable(Player p,Level level,BlockPos pos,BlockState s){
         if(s.isAir()||s.getDestroySpeed(level,pos)<0)return false;
         // Reject standalone fluids while allowing waterlogged blocks.
         var fluid=s.getFluidState();
@@ -29,10 +28,6 @@ final class Excavation {
             &&(p.getAbilities().instabuild||s.canHarvestBlock(level,pos,p));
     }
 
-    static boolean harvestable(Player p,Level level,BlockPos pos,BlockState s){
-        return Tunnel.natural(s)&&s.getFluidState().isEmpty()&&s.getDestroySpeed(level,pos)>=0
-            &&(p.getAbilities().instabuild||p.hasCorrectToolForDrops(s));
-    }
     private boolean available(BlockPos pos){
         return !level.isOutsideBuildHeight(pos)&&level.hasChunkAt(pos)&&level.getWorldBorder().isWithinBounds(pos)
             &&(!(player instanceof ServerPlayer sp)||Tunnel.accessible(sp,sp.serverLevel(),pos));
@@ -44,9 +39,7 @@ final class Excavation {
         if(!available(pos))return false;
         var s=level.getBlockState(pos);
         if(s.isAir())return skipAir;
-        boolean allowed=mode==DigMode.SHAPELESS
-            ?shapelessHarvestable(player,level,pos,s):harvestable(player,level,pos,s);
-        if(!allowed){
+        if(!harvestable(player,level,pos,s)){
             blocked.add(pos);
             return false;
         }
@@ -54,7 +47,6 @@ final class Excavation {
         return true;
     }
     Excavation(Player p,BlockHitResult hit,DigMode mode,int limit){
-        this.mode=mode;
         player=p;
         level=p.level();
         this.limit=limit;

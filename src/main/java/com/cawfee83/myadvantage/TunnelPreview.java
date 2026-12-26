@@ -55,6 +55,7 @@ public final class TunnelPreview {
                 if(mode==DigMode.OPENING&&Tunnel.opening(mc.level,top))break;
                 for(var pos:List.of(top,top.below())){
                     if(count>=Settings.MAX_BLOCKS)break;
+                    if(Tunnel.tunnelTorch(mc.level.getBlockState(pos)))continue;
                     boolean ok=eligible(mc,pos);
                     boxes.add(new Outline(pos,ok?0xAA55EE88:0xDDF05252));
                     var state=mc.level.getBlockState(pos);
@@ -115,7 +116,7 @@ public final class TunnelPreview {
     private static boolean eligible(Minecraft mc,BlockPos pos){
         var l=mc.level;var s=l.getBlockState(pos);
         if(l.isOutsideBuildHeight(pos)||!l.getWorldBorder().isWithinBounds(pos))return false;
-        return s.isAir()||(Settings.PLUG_LAVA&&LavaPlug.fluid(s))||(Tunnel.natural(s)&&s.getFluidState().isEmpty()&&s.getDestroySpeed(l,pos)>=0&&(mc.player.getAbilities().instabuild||mc.player.hasCorrectToolForDrops(s)));
+        return s.isAir()||(Settings.PLUG_LAVA&&LavaPlug.fluid(s))||Excavation.harvestable(mc.player,l,pos,s);
     }
     private static void box(BufferBuilder b,Matrix4f m,BlockPos p,Vec3 camera,int color){
         float x=(float)(p.getX()-camera.x),y=(float)(p.getY()-camera.y),z=(float)(p.getZ()-camera.z);
