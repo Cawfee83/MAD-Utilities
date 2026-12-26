@@ -93,11 +93,10 @@ final class Excavation {
             }
     }
     private void stairs(BlockPos start,Direction forward,int slope){
-        // Three blocks of clearance so successive steps share headroom.
+        // One diagonal layer per pass. Aim one block higher for more clearance.
         for(int i=0;i<limit;i++){
-            var head=start.relative(forward,i).relative(Direction.UP,slope*i);
-            for(int y=1;y>=-1;y--)
-                if(targets.size()>=limit||!add(head.relative(Direction.UP,y)))return;
+            var step=start.relative(forward,i).relative(Direction.UP,slope*i);
+            if(!add(step))break;
         }
     }
 }
