@@ -1,6 +1,9 @@
 package com.cawfee83.myadvantage;
 
 import java.util.*;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
@@ -65,16 +68,40 @@ final class Excavation {
             default -> throw new IllegalArgumentException("Use tunnel traversal");
         }
     }
+    // Derive material tags once from the target. Never expand the family
+    // through a second tag on a neighboring ore or through a shared host rock.
+    private static Set<TagKey<Block>> oreFamilies(BlockState first){
+        Set<TagKey<Block>> tags=new HashSet<>();
+        first.getTags().forEach(tag->{
+            var id=tag.location();
+            String path=id.getPath();
+            if(id.getNamespace().equals("minecraft")&&path.endsWith("_ores")){
+                path="ores/"+path.substring(0,path.length()-5);
+            }else if(!id.getNamespace().equals("c")&&!id.getNamespace().equals("forge"))return;
+            if(!path.startsWith("ores/")||path.length()==5)return;
+            String material=path.substring(5);
+            tags.add(TagKey.create(Registries.BLOCK,ResourceLocation.fromNamespaceAndPath("minecraft",material+"_ores")));
+            for(String ns:List.of("c","forge"))
+                tags.add(TagKey.create(Registries.BLOCK,ResourceLocation.fromNamespaceAndPath(ns,path)));
+        });
+        return tags;
+    }
+    private static boolean matches(BlockState state,Block target,Set<TagKey<Block>> families){
+        if(state.is(target))return true;
+        for(var tag:families)if(state.is(tag))return true;
+        return false;
+    }
     private void connected(BlockPos start){
         var first=level.getBlockState(start);
         if(first.isAir())return;
+        var families=oreFamilies(first);
         var queue=new ArrayDeque<BlockPos>();
         var seen=new HashSet<BlockPos>();
         queue.add(start);
         seen.add(start);
         while(!queue.isEmpty()&&targets.size()<limit){
             var pos=queue.remove();
-            if(!available(pos)||!level.getBlockState(pos).is(first.getBlock())||!add(pos))continue;
+            if(!available(pos)||!matches(level.getBlockState(pos),first.getBlock(),families)||!add(pos))continue;
             for(var d:Direction.values()){
                 var next=pos.relative(d);
                 if(seen.add(next))queue.add(next);
