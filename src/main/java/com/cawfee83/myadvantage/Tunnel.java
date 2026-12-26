@@ -157,7 +157,7 @@ public final class Tunnel {
             var target=j.targets.get(j.index++);
             var pos=target.pos();
             if(!accessible(p,j.level,pos)||!j.level.getBlockState(pos).is(target.block())
-                    ||!eligible(p,j.level,pos)||!mine(p,j,pos)||j.index==j.targets.size())finish(p);
+                    ||!mine(p,j,pos)||j.index==j.targets.size())finish(p);
             return;
         }
         if(!j.finishing&&ready(p,j)){
@@ -213,9 +213,15 @@ public final class Tunnel {
     }
     private static boolean mine(ServerPlayer p,Job j,BlockPos pos){
         if(!accessible(p,j.level,pos))return false;
-        if(!eligible(p,j.level,pos))return true; // protected or unsuitable: skip individual block
-        BlockState state=j.level.getBlockState(pos);if(state.isAir())return true;
-        if(LavaPlug.fluid(state))return Settings.PLUG_LAVA && j.level.setBlock(pos,Blocks.AIR.defaultBlockState(),3);
+        BlockState state=j.level.getBlockState(pos);
+        if(j.mode==DigMode.SHAPELESS){
+            // Recheck modded tool eligibility at break time, including block entities.
+            if(!Excavation.shapelessHarvestable(p,j.level,pos,state))return false;
+        }else{
+            if(!eligible(p,j.level,pos))return j.mode.walkableTunnel();
+            if(state.isAir())return true;
+            if(LavaPlug.fluid(state))return Settings.PLUG_LAVA && j.level.setBlock(pos,Blocks.AIR.defaultBlockState(),3);
+        }
         if(!ready(p,j))return false;
         j.breaking=pos;
         try {boolean ok=p.gameMode.destroyBlock(pos);if(ok){j.mined++;j.level.levelEvent(2001,pos,Block.getId(state));p.swing(net.minecraft.world.InteractionHand.MAIN_HAND,true);}return ok;}

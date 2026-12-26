@@ -18,6 +18,16 @@ final class Excavation {
     private final Player player;
     private final Level level;
     private final int limit;
+    private final DigMode mode;
+
+    static boolean shapelessHarvestable(Player p,Level level,BlockPos pos,BlockState s){
+        if(s.isAir()||s.getDestroySpeed(level,pos)<0)return false;
+        // Reject standalone fluids while allowing waterlogged blocks.
+        var fluid=s.getFluidState();
+        if(!fluid.isEmpty()&&fluid.createLegacyBlock().is(s.getBlock()))return false;
+        return p.getMainHandItem().getItem().canAttackBlock(s,level,pos,p)
+            &&(p.getAbilities().instabuild||s.canHarvestBlock(level,pos,p));
+    }
 
     static boolean harvestable(Player p,Level level,BlockPos pos,BlockState s){
         return Tunnel.natural(s)&&s.getFluidState().isEmpty()&&s.getDestroySpeed(level,pos)>=0
@@ -34,7 +44,9 @@ final class Excavation {
         if(!available(pos))return false;
         var s=level.getBlockState(pos);
         if(s.isAir())return skipAir;
-        if(!harvestable(player,level,pos,s)){
+        boolean allowed=mode==DigMode.SHAPELESS
+            ?shapelessHarvestable(player,level,pos,s):harvestable(player,level,pos,s);
+        if(!allowed){
             blocked.add(pos);
             return false;
         }
@@ -42,6 +54,7 @@ final class Excavation {
         return true;
     }
     Excavation(Player p,BlockHitResult hit,DigMode mode,int limit){
+        this.mode=mode;
         player=p;
         level=p.level();
         this.limit=limit;
@@ -51,7 +64,7 @@ final class Excavation {
             case BORE -> {
                 Direction forward=hit.getDirection().getOpposite();
                 for(int i=0;i<limit;i++){
-                    if(!add(origin.relative(forward,i)))break;
+                    if(!add(origin.relative(forward,i),false))break;
                 }
             }
             case SHAPELESS -> connected(origin);
