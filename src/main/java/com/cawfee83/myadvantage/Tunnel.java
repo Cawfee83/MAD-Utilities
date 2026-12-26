@@ -114,8 +114,7 @@ public final class Tunnel {
         if(e.getEntity() instanceof ServerPlayer p)finish(p);
     }
     private static boolean ready(ServerPlayer p,Job j){
-        return j.mined<j.limit&&p.getMainHandItem()==j.tool&&!j.tool.isEmpty()
-            &&(p.getAbilities().instabuild||!j.tool.isDamageableItem()||j.tool.getDamageValue()<j.tool.getMaxDamage()-1);
+        return j.mined<j.limit&&p.getMainHandItem()==j.tool&&!j.tool.isEmpty();
     }
     private static void advanceTunnel(ServerPlayer p,Job j){
         BlockPos top=j.top(j.index);

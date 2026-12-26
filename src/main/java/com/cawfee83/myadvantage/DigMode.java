@@ -1,8 +1,8 @@
 package com.cawfee83.myadvantage;
 
 enum DigMode {
-    LONG("Long Distance Tunnel",0x55EE88),
-    OPENING("Tunnel to Opening",0x58E9EF),
+    LONG("Mining Tunnel",0x55EE88),
+    OPENING("Stop at Opening",0x58E9EF),
     BORE("Small Tunnel (1x1)",0x8BDFBF),
     VEIN("Vein Mine",0xCB97FF),
     SHAPELESS("Shapeless",0xFFAA55),
