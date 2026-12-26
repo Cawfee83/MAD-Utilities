@@ -28,9 +28,12 @@ final class Excavation {
             &&(!(player instanceof ServerPlayer sp)||Tunnel.accessible(sp,sp.serverLevel(),pos));
     }
     private boolean add(BlockPos pos){
+        return add(pos,true);
+    }
+    private boolean add(BlockPos pos,boolean skipAir){
         if(!available(pos))return false;
         var s=level.getBlockState(pos);
-        if(s.isAir())return true;
+        if(s.isAir())return skipAir;
         if(!harvestable(player,level,pos,s)){
             blocked.add(pos);
             return false;
@@ -96,7 +99,7 @@ final class Excavation {
         // One diagonal layer per pass. Aim one block higher for more clearance.
         for(int i=0;i<limit;i++){
             var step=start.relative(forward,i).relative(Direction.UP,slope*i);
-            if(!add(step))break;
+            if(!add(step,false))break;
         }
     }
 }
