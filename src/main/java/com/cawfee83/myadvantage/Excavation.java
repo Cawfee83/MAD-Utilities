@@ -1,0 +1,95 @@
+package com.cawfee83.myadvantage;
+
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+
+/** Bounded, deterministic selections. The server always builds its own copy. */
+final class Excavation {
+    record Target(BlockPos pos,Block block){}
+    final List<Target> targets=new ArrayList<>();
+    final List<BlockPos> blocked=new ArrayList<>();
+    private final Player player;
+    private final Level level;
+    private final int limit;
+
+    static boolean harvestable(Player p,Level level,BlockPos pos,BlockState s){
+        return Tunnel.natural(s)&&s.getFluidState().isEmpty()&&s.getDestroySpeed(level,pos)>=0
+            &&(p.getAbilities().instabuild||p.hasCorrectToolForDrops(s));
+    }
+    private boolean available(BlockPos pos){
+        return !level.isOutsideBuildHeight(pos)&&level.hasChunkAt(pos)&&level.getWorldBorder().isWithinBounds(pos)
+            &&(!(player instanceof ServerPlayer sp)||Tunnel.accessible(sp,sp.serverLevel(),pos));
+    }
+    private boolean add(BlockPos pos){
+        if(!available(pos))return false;
+        var s=level.getBlockState(pos);
+        if(s.isAir())return true;
+        if(!harvestable(player,level,pos,s)){
+            blocked.add(pos);
+            return false;
+        }
+        targets.add(new Target(pos,s.getBlock()));
+        return true;
+    }
+    Excavation(Player p,BlockHitResult hit,DigMode mode,int limit){
+        player=p;
+        level=p.level();
+        this.limit=limit;
+        BlockPos origin=hit.getBlockPos();
+        if(!available(origin))return;
+        switch(mode){
+            case BORE -> {
+                Direction forward=hit.getDirection().getOpposite();
+                for(int i=0;i<limit;i++){
+                    if(!add(origin.relative(forward,i)))break;
+                }
+            }
+            case VEIN,SHAPELESS -> connected(origin,mode);
+            case SMALL,LARGE -> square(origin,hit.getDirection(),mode==DigMode.SMALL?1:2);
+            case DOWN,UP -> stairs(origin,p.getDirection(),mode==DigMode.UP?1:-1);
+            default -> throw new IllegalArgumentException("Use tunnel traversal");
+        }
+    }
+    private void connected(BlockPos start,DigMode mode){
+        var first=level.getBlockState(start);
+        if(first.isAir())return;
+        if(mode==DigMode.VEIN&&!first.is(Tunnel.ORES)){blocked.add(start);return;}
+        var queue=new ArrayDeque<BlockPos>();
+        var seen=new HashSet<BlockPos>();
+        queue.add(start);
+        seen.add(start);
+        while(!queue.isEmpty()&&targets.size()<limit){
+            var pos=queue.remove();
+            if(!available(pos)||!level.getBlockState(pos).is(first.getBlock())||!add(pos))continue;
+            for(var d:Direction.values()){
+                var next=pos.relative(d);
+                if(seen.add(next))queue.add(next);
+            }
+        }
+    }
+    private void square(BlockPos start,Direction face,int radius){
+        Direction across=face.getAxis()==Direction.Axis.X?Direction.NORTH:Direction.EAST;
+        Direction along=face.getAxis()==Direction.Axis.Y?Direction.NORTH:Direction.UP;
+        for(int r=0;r<=radius;r++)
+            for(int x=-r;x<=r;x++)for(int y=-r;y<=r;y++){
+                if(targets.size()>=limit)return;
+                if(Math.max(Math.abs(x),Math.abs(y))==r)
+                    add(start.relative(across,x).relative(along,y));
+            }
+    }
+    private void stairs(BlockPos start,Direction forward,int slope){
+        // Three blocks of clearance so successive steps share headroom.
+        for(int i=0;i<limit;i++){
+            var head=start.relative(forward,i).relative(Direction.UP,slope*i);
+            for(int y=1;y>=-1;y--)
+                if(targets.size()>=limit||!add(head.relative(Direction.UP,y)))return;
+        }
+    }
+}

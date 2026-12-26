@@ -4,11 +4,14 @@ import java.util.Properties;
 import net.neoforged.fml.loading.FMLPaths;
 final class Settings {
     static int LENGTH=32, MIN_LIGHT=7;
-    static boolean STOP_AT_OPENING=false;
+    static DigMode MODE=DigMode.LONG;
+    static int MAX_BLOCKS=64;
+    static int cap(int value){return Math.clamp(value,1,128);}
     static boolean LIGHTING=true, PREVIEW=true, PLUG_LAVA=true, TILLING=true;
     static void save(){
         Properties p=new Properties();
-        p.setProperty("stopAtOpening",Boolean.toString(STOP_AT_OPENING));
+        p.setProperty("pattern",MODE.name());
+        p.setProperty("maxBlocks",Integer.toString(MAX_BLOCKS));
         p.setProperty("tunnelLength",Integer.toString(LENGTH));
         p.setProperty("minimumTunnelLight",Integer.toString(MIN_LIGHT));
         p.setProperty("automaticLighting",Boolean.toString(LIGHTING));
@@ -23,14 +26,18 @@ final class Settings {
         Properties props=new Properties();
         try {
             if(Files.exists(path)){try(var in=Files.newInputStream(path)){props.load(in);}}
-            else {props.setProperty("tunnelLength","32");props.setProperty("automaticLighting","true");try(var out=Files.newOutputStream(path)){props.store(out,"MyAdvantage temporary settings; restart after changes");}}
-            STOP_AT_OPENING=Boolean.parseBoolean(props.getProperty("stopAtOpening","false"));
+            MODE=Boolean.parseBoolean(props.getProperty("stopAtOpening"))?DigMode.OPENING:DigMode.LONG;
+            try{MODE=DigMode.valueOf(props.getProperty("pattern",MODE.name()));}
+            catch(IllegalArgumentException ignored){}
+            try{MAX_BLOCKS=cap(Integer.parseInt(props.getProperty("maxBlocks","64").trim()));}
+            catch(NumberFormatException ignored){MAX_BLOCKS=64;}
             LENGTH=Math.max(1,Math.min(64,Integer.parseInt(props.getProperty("tunnelLength","32"))));
             MIN_LIGHT=Math.max(1,Math.min(13,Integer.parseInt(props.getProperty("minimumTunnelLight","7"))));
             LIGHTING=Boolean.parseBoolean(props.getProperty("automaticLighting","true"));
             PREVIEW=Boolean.parseBoolean(props.getProperty("excavationPreview","true"));
             TILLING=Boolean.parseBoolean(props.getProperty("areaTilling","true"));
             PLUG_LAVA=Boolean.parseBoolean(props.getProperty("automaticLavaPlugging","true"));
+            if(!props.containsKey("maxBlocks"))save();
         } catch(Exception e){com.mojang.logging.LogUtils.getLogger().warn("MyAdvantage settings load failed; using defaults",e);}
     }
 }

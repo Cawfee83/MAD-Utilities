@@ -13,48 +13,41 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
 public final class ClientControls {
+    static final KeyMapping EXCAVATE = new KeyMapping("key.myadvantage.excavate", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, "key.categories.myadvantage");
     private static final KeyMapping QUICK_TORCH = new KeyMapping("key.myadvantage.quick_torch", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_V, "key.categories.myadvantage");
     @EventBusSubscriber(modid = MyAdvantage.ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
     public static final class Registration {
-        @SubscribeEvent public static void register(RegisterKeyMappingsEvent event) { event.register(QUICK_TORCH); }
+        @SubscribeEvent public static void register(RegisterKeyMappingsEvent event) { event.register(QUICK_TORCH); event.register(EXCAVATE); }
     }
     @EventBusSubscriber(modid = MyAdvantage.ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
     public static final class Ticks {
         private static boolean sent;
 
-        @SubscribeEvent public static void tunnelMode(net.neoforged.neoforge.client.event.InputEvent.Key event) {
-            if (event.getAction() != GLFW.GLFW_PRESS || (event.getModifiers() & GLFW.GLFW_MOD_ALT) == 0) return;
-            int key = event.getKey();
-            if (key != GLFW.GLFW_KEY_LEFT_BRACKET && key != GLFW.GLFW_KEY_RIGHT_BRACKET) return;
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.screen != null || mc.player == null || mc.level == null || mc.player.isSpectator()) return;
-
-            // With two modes, cycling in either direction selects the other one.
-            Settings.STOP_AT_OPENING = !Settings.STOP_AT_OPENING;
-            String label = Settings.STOP_AT_OPENING ? "Tunnel: Stop at opening" : "Tunnel: Long distance";
-            try {
-                Settings.save();
-            } catch (IllegalStateException ex) {
-                label += " (could not save)";
-            }
-            mc.player.displayClientMessage(net.minecraft.network.chat.Component.literal(label), true);
+        private static int saveDelay;
+        @SubscribeEvent public static void scroll(net.neoforged.neoforge.client.event.InputEvent.MouseScrollingEvent event) {
+            Minecraft mc=Minecraft.getInstance();
+            if(!EXCAVATE.isDown()||!net.minecraft.client.gui.screens.Screen.hasShiftDown()
+                ||mc.screen!=null||mc.player==null||mc.player.isSpectator()||event.getScrollDeltaY()==0)return;
+            event.setCanceled(true);
+            Settings.MODE=Settings.MODE.offset(event.getScrollDeltaY()>0?-1:1);
+            saveDelay=6;
         }
 
         @SubscribeEvent public static void attack(net.neoforged.neoforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
             Minecraft mc = Minecraft.getInstance();
-            if (!event.isAttack() || mc.player == null || mc.screen != null || !alt() || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit) || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
+            if (!event.isAttack() || mc.player == null || mc.screen != null || !EXCAVATE.isDown() || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit) || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
             event.setCanceled(true);
             event.setSwingHand(false);
-            if (!sent) { sent = true; PacketDistributor.sendToServer(new TunnelRequest(Settings.STOP_AT_OPENING)); }
+            if (!sent) { sent = true; PacketDistributor.sendToServer(new TunnelRequest(Settings.MODE,Settings.MAX_BLOCKS)); }
         }
-        static boolean alt() {
-            long window = Minecraft.getInstance().getWindow().getWindow();
-            return GLFW.glfwGetKey(window, GLFW.GLFW_KEY_LEFT_ALT) == GLFW.GLFW_PRESS || GLFW.glfwGetKey(window, GLFW.GLFW_KEY_RIGHT_ALT) == GLFW.GLFW_PRESS;
-        }
-
         @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
             Minecraft mc = Minecraft.getInstance();
-            if (!mc.options.keyAttack.isDown() || !alt()) sent = false;
+            if (!mc.options.keyAttack.isDown() || !EXCAVATE.isDown()) sent = false;
+            if(saveDelay>0 && (!EXCAVATE.isDown() || --saveDelay==0)){
+                saveDelay=0;
+                try{Settings.save();}
+                catch(IllegalStateException ex){com.mojang.logging.LogUtils.getLogger().warn("Could not save pattern",ex);}
+            }
             while (QUICK_TORCH.consumeClick()) {
                 if (mc.player != null && mc.screen == null && mc.getConnection() != null) {
                     PacketDistributor.sendToServer(new TorchRequest());

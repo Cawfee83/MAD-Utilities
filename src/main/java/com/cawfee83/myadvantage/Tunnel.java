@@ -33,10 +33,23 @@ public final class Tunnel {
     private static final Direction[] WALLS={Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
     private static final class Job {
         final ServerLevel level; final BlockPos start; final Direction direction; final ItemStack tool;
-        final boolean stopAtOpening;
+        final DigMode mode;
+        final int limit;
+        final List<Excavation.Target> targets;
+        final List<ItemStack> loot=new ArrayList<>();
+        int mined, phase;
+        boolean boundary;
         int pendingDark=-1;
         int index=0, wait=0, litThrough=0, placements=0; boolean finishing=false, noTorches=false; BlockPos breaking; int xp;
-        Job(ServerPlayer p,BlockPos start,boolean stop){this.stopAtOpening=stop;this.level=p.serverLevel();this.start=start;this.direction=p.getDirection();this.tool=p.getMainHandItem();}
+        Job(ServerPlayer p,BlockHitResult hit,DigMode mode,int limit){
+            this.mode=mode;
+            this.limit=limit;
+            level=p.serverLevel();
+            start=hit.getBlockPos();
+            direction=p.getDirection();
+            tool=p.getMainHandItem();
+            targets=mode.walkableTunnel()?List.of():new Excavation(p,hit,mode,limit).targets;
+        }
         BlockPos top(int i){return start.relative(direction,i);}
     }
     static boolean natural(BlockState state){return !state.hasBlockEntity() && (state.is(NATURAL)||state.is(ORES));}
@@ -45,12 +58,12 @@ public final class Tunnel {
         return level.getBlockState(top).getCollisionShape(level,top).isEmpty()
             && level.getBlockState(feet).getCollisionShape(level,feet).isEmpty();
     }
-    static void start(ServerPlayer p,boolean stop){
+    static void start(ServerPlayer p,DigMode mode,int requested){
         if(jobs.containsKey(p.getUUID()) || !p.isAlive() || p.isSpectator() || !p.getAbilities().mayBuild || p.getMainHandItem().isEmpty())return;
         if(!(p.pick(p.blockInteractionRange(),0,false) instanceof BlockHitResult hit)||hit.getType()!=HitResult.Type.BLOCK)return;
         BlockPos pos=hit.getBlockPos();
-        if(!accessible(p,p.serverLevel(),pos) || !accessible(p,p.serverLevel(),pos.below()))return;
-        jobs.put(p.getUUID(),new Job(p,pos,stop));
+        if(!accessible(p,p.serverLevel(),pos) || (mode.walkableTunnel()&&!accessible(p,p.serverLevel(),pos.below())))return;
+        jobs.put(p.getUUID(),new Job(p,hit,mode,Math.min(Settings.MAX_BLOCKS,Settings.cap(requested))));
     }
     static boolean accessible(ServerPlayer p,ServerLevel l,BlockPos pos){
         return l.hasChunkAt(pos)&&l.mayInteract(p,pos)&&l.getWorldBorder().isWithinBounds(pos)&&!l.isOutsideBuildHeight(pos);
@@ -59,40 +72,100 @@ public final class Tunnel {
         if(!accessible(p,l,pos))return false;
         BlockState s=l.getBlockState(pos);
         if(s.isAir()||LavaPlug.fluid(s))return true;
-        return natural(s)&&s.getFluidState().isEmpty()&&s.getDestroySpeed(l,pos)>=0&&(p.getAbilities().instabuild||p.hasCorrectToolForDrops(s));
+        return Excavation.harvestable(p,l,pos,s);
+    }
+    private static void collect(Job j,ItemStack stack){
+        for(var stored:j.loot){
+            if(!ItemStack.isSameItemSameComponents(stored,stack))continue;
+            int move=Math.min(stack.getCount(),stored.getMaxStackSize()-stored.getCount());
+            if(move>0){stored.grow(move);stack.shrink(move);}
+            if(stack.isEmpty())return;
+        }
+        if(!stack.isEmpty())j.loot.add(stack);
     }
     @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST) public static void drops(BlockDropsEvent e){
         if(e.getBreaker() instanceof ServerPlayer p){Job j=jobs.get(p.getUUID());if(j!=null && e.getPos().equals(j.breaking) && !e.isCanceled()) {
-            for(var drop:e.getDrops()) {drop.setPos(p.getX(),p.getY()+0.1,p.getZ());drop.setDeltaMovement(Vec3.ZERO);}
-            j.xp += e.getDroppedExperience(); e.setDroppedExperience(0);
+            for(var drop:e.getDrops())collect(j,drop.getItem().copy());
+            e.getDrops().clear();
+            j.xp+=e.getDroppedExperience();
+            e.setDroppedExperience(0);
         }}
     }
-    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){jobs.remove(e.getEntity().getUUID());}
+    // Remove first so overlapping termination events cannot pay out twice.
+    private static void finish(ServerPlayer p){
+        Job j=jobs.remove(p.getUUID());
+        if(j==null)return;
+        var level=p.serverLevel();
+        for(var stack:j.loot){
+            var item=new net.minecraft.world.entity.item.ItemEntity(level,p.getX(),p.getY()+0.1,p.getZ(),stack);
+            item.setDeltaMovement(Vec3.ZERO);
+            item.setDefaultPickUpDelay();
+            level.addFreshEntity(item);
+        }
+        if(j.xp>0)net.minecraft.world.entity.ExperienceOrb.award(level,p.position(),j.xp);
+    }
+    @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e){
+        if(e.getEntity() instanceof ServerPlayer p)finish(p);
+    }
+    @SubscribeEvent public static void changed(PlayerEvent.PlayerChangedDimensionEvent e){
+        if(e.getEntity() instanceof ServerPlayer p)finish(p);
+    }
+    @SubscribeEvent public static void death(net.neoforged.neoforge.event.entity.living.LivingDeathEvent e){
+        if(e.getEntity() instanceof ServerPlayer p)finish(p);
+    }
+    private static boolean ready(ServerPlayer p,Job j){
+        return j.mined<j.limit&&p.getMainHandItem()==j.tool&&!j.tool.isEmpty()
+            &&(p.getAbilities().instabuild||!j.tool.isDamageableItem()||j.tool.getDamageValue()<j.tool.getMaxDamage()-1);
+    }
+    private static void advanceTunnel(ServerPlayer p,Job j){
+        BlockPos top=j.top(j.index);
+        if(j.index>=Settings.LENGTH||!accessible(p,j.level,top)||!accessible(p,j.level,top.below())){
+            j.finishing=true;
+            return;
+        }
+        if(j.phase==0){
+            if(j.mode==DigMode.OPENING&&opening(j.level,top)){j.finishing=true;return;}
+            // Check before temporary fluid plugs alter the next slice.
+            BlockPos next=top.relative(j.direction);
+            j.boundary=j.mode==DigMode.OPENING&&j.index+1<Settings.LENGTH
+                &&accessible(p,j.level,next)&&accessible(p,j.level,next.below())&&opening(j.level,next);
+            if(!LavaPlug.secure(p,top,j.direction)){j.finishing=true;return;}
+            int before=j.mined;
+            if(!reinforceCeiling(p,j,top)){j.finishing=true;return;}
+            j.phase=1;
+            if(before!=j.mined)return;
+        }
+        if(j.phase==1){
+            if(!mine(p,j,top)){j.finishing=true;return;}
+            j.phase=2;
+            return;
+        }
+        if(!mine(p,j,top.below())){j.finishing=true;return;}
+        j.phase=0;
+        j.index++;
+        j.finishing=j.boundary||j.index>=Settings.LENGTH;
+    }
     @SubscribeEvent public static void tick(PlayerTickEvent.Post event){
         if(!(event.getEntity() instanceof ServerPlayer p))return;
         Job j=jobs.get(p.getUUID());if(j==null)return;
-        if(!p.isAlive()||p.isSpectator()||p.serverLevel()!=j.level||p.distanceToSqr(Vec3.atCenterOf(j.start))>100){jobs.remove(p.getUUID());return;}
-        if(!j.finishing&&(p.getMainHandItem()!=j.tool||j.tool.isEmpty()))j.finishing=true;
-        if(j.wait>0){j.wait--;return;}
-        if(!j.finishing){
-            BlockPos top=j.top(j.index);
-            if(j.index>=Settings.LENGTH||!accessible(p,j.level,top)||!accessible(p,j.level,top.below()))
-                j.finishing=true;
-            else if(j.stopAtOpening&&opening(j.level,top))j.finishing=true;
-            else {
-                // Forward fluid seals can turn an opening into solid cobble.
-                // Remember that boundary before securing the last rock face.
-                BlockPos next=top.relative(j.direction);
-                boolean boundary=j.stopAtOpening&&j.index+1<Settings.LENGTH
-                    &&accessible(p,j.level,next)&&accessible(p,j.level,next.below())&&opening(j.level,next);
-                if(!LavaPlug.secure(p,top,j.direction)){j.finishing=true;return;}
-                boolean success=reinforceCeiling(p,j,top)&&!j.tool.isEmpty()&&p.getMainHandItem()==j.tool&&mine(p,j,top)&&!j.tool.isEmpty()&&p.getMainHandItem()==j.tool&&mine(p,j,top.below());
-                if(success)j.index++;else j.finishing=true;
-                if(boundary||j.index>=Settings.LENGTH)j.finishing=true;
-                j.wait=1;
-                return;
-            }
+        if(!p.isAlive()||p.isSpectator()||!p.getAbilities().mayBuild||p.serverLevel()!=j.level
+            ||p.distanceToSqr(Vec3.atCenterOf(j.start))>100||p.getMainHandItem()!=j.tool||j.tool.isEmpty()){
+            finish(p);return;
         }
+        if(j.wait>0){j.wait--;return;}
+        if(!j.mode.walkableTunnel()){
+            if(!ready(p,j)||j.index>=j.targets.size()){finish(p);return;}
+            var target=j.targets.get(j.index++);
+            var pos=target.pos();
+            if(!accessible(p,j.level,pos)||!j.level.getBlockState(pos).is(target.block())
+                    ||!eligible(p,j.level,pos)||!mine(p,j,pos)||j.index==j.targets.size())finish(p);
+            return;
+        }
+        if(!j.finishing&&ready(p,j)){
+            advanceTunnel(p,j);
+            return;
+        }
+        j.finishing=true;
         // Lighting pass after excavation. Wait between placements for light propagation.
         if(Settings.LIGHTING && !j.noTorches && j.litThrough<j.index && j.placements<j.index){
             while(j.litThrough<j.index&&!needsLight(j,j.litThrough))j.litThrough++;
@@ -113,7 +186,7 @@ public final class Tunnel {
                 else {j.placements++;j.wait=4;return;}
             }
         }
-        jobs.remove(p.getUUID());
+        finish(p);
     }
     private static boolean needsLight(Job j,int index){
         var level=j.level;
@@ -144,8 +217,9 @@ public final class Tunnel {
         if(!eligible(p,j.level,pos))return true; // protected or unsuitable: skip individual block
         BlockState state=j.level.getBlockState(pos);if(state.isAir())return true;
         if(LavaPlug.fluid(state))return Settings.PLUG_LAVA && j.level.setBlock(pos,Blocks.AIR.defaultBlockState(),3);
-        j.breaking=pos; j.xp=0;
-        try {boolean ok=p.gameMode.destroyBlock(pos);if(ok){if(j.xp>0)net.minecraft.world.entity.ExperienceOrb.award(j.level,p.position(),j.xp);j.level.levelEvent(2001,pos,Block.getId(state));p.swing(net.minecraft.world.InteractionHand.MAIN_HAND,true);}return ok;}
+        if(!ready(p,j))return false;
+        j.breaking=pos;
+        try {boolean ok=p.gameMode.destroyBlock(pos);if(ok){j.mined++;j.level.levelEvent(2001,pos,Block.getId(state));p.swing(net.minecraft.world.InteractionHand.MAIN_HAND,true);}return ok;}
         finally{j.breaking=null;}
     }
     // Replace only natural, harvestable falling terrain directly above a slice.

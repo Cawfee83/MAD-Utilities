@@ -12,8 +12,8 @@ public final class MyAdvantage {
         Settings.load();
     }
     private void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("2").playToServer(TunnelRequest.TYPE, TunnelRequest.CODEC, (message, context) -> {
-            if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) Tunnel.start(player,message.stopAtOpening());
+        event.registrar("3").playToServer(TunnelRequest.TYPE, TunnelRequest.CODEC, (message, context) -> {
+            if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) Tunnel.start(player,message.mode(),message.limit());
         });
         event.registrar("1").playToServer(TorchRequest.TYPE, TorchRequest.CODEC, (message, context) -> {
             if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) {

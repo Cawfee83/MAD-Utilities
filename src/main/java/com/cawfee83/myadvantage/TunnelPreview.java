@@ -26,28 +26,81 @@ public final class TunnelPreview {
     private static net.minecraft.client.multiplayer.ClientLevel lastLevel;
     private static net.minecraft.world.item.ItemStack lastTool = net.minecraft.world.item.ItemStack.EMPTY;
     private static int lastLength;
-    private static boolean lastStop;
+    private static Direction lastFace;
+    private static DigMode lastMode;
+    private static int count,lastLimit;
     private static long lastRefresh;
-    @SubscribeEvent public static void render(RenderLevelStageEvent e){
-        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||!Settings.PREVIEW)return;
-        Minecraft mc=Minecraft.getInstance();
-        if(mc.player==null||mc.level==null||mc.screen!=null||mc.player.isSpectator()||mc.player.getMainHandItem().isEmpty()||!ClientControls.Ticks.alt()||!(mc.hitResult instanceof BlockHitResult hit)||hit.getType()!=HitResult.Type.BLOCK)return;
+    private static boolean active(Minecraft mc){
+        return mc.player!=null&&mc.level!=null&&mc.screen==null&&!mc.player.isSpectator()
+            &&ClientControls.EXCAVATE.isDown()&&!mc.options.hideGui;
+    }
+    private static void refresh(Minecraft mc){
+        if(mc.player.getMainHandItem().isEmpty()||!(mc.hitResult instanceof BlockHitResult hit)||hit.getType()!=HitResult.Type.BLOCK){
+            cached=List.of();count=0;lastTarget=null;return;
+        }
         Direction dir=mc.player.getDirection();
         long now=System.nanoTime();
         var tool=mc.player.getMainHandItem();
-        if(lastLevel!=mc.level||!hit.getBlockPos().equals(lastTarget)||dir!=lastDirection||!net.minecraft.world.item.ItemStack.matches(tool,lastTool)||lastStop!=Settings.STOP_AT_OPENING||lastLength!=Settings.LENGTH||now-lastRefresh>=250_000_000L){
+        var mode=Settings.MODE;
+        if(lastLevel==mc.level&&hit.getBlockPos().equals(lastTarget)&&dir==lastDirection
+            &&net.minecraft.world.item.ItemStack.matches(tool,lastTool)&&lastMode==mode
+            &&lastFace==hit.getDirection()&&lastLength==Settings.LENGTH&&lastLimit==Settings.MAX_BLOCKS
+            &&now-lastRefresh<250_000_000L)return;
         List<Outline> boxes=new ArrayList<>();
-        for(int i=0;i<Settings.LENGTH;i++){
-            BlockPos top=hit.getBlockPos().relative(dir,i);
-            BlockPos bottom=top.below();
-            if(!mc.level.hasChunkAt(top)||!mc.level.hasChunkAt(bottom))break;
-            if(Settings.STOP_AT_OPENING&&Tunnel.opening(mc.level,top))break;
-            boolean a=eligible(mc,top), b=eligible(mc,bottom);
-            boxes.add(new Outline(top,a?0xAA55EE88:0xDDF05252));
-            boxes.add(new Outline(bottom,b?0xAA55EE88:0xDDF05252));
+        count=0;
+        if(mode.walkableTunnel()){
+            for(int i=0;i<Settings.LENGTH&&count<Settings.MAX_BLOCKS;i++){
+                BlockPos top=hit.getBlockPos().relative(dir,i);
+                if(!mc.level.hasChunkAt(top)||mc.level.isOutsideBuildHeight(top)||mc.level.isOutsideBuildHeight(top.below()))break;
+                if(mode==DigMode.OPENING&&Tunnel.opening(mc.level,top))break;
+                for(var pos:List.of(top,top.below())){
+                    if(count>=Settings.MAX_BLOCKS)break;
+                    boolean ok=eligible(mc,pos);
+                    boxes.add(new Outline(pos,ok?0xAA55EE88:0xDDF05252));
+                    var state=mc.level.getBlockState(pos);
+                    if(ok&&!state.isAir()&&!LavaPlug.fluid(state))count++;
+                }
+            }
+        }else{
+            var plan=new Excavation(mc.player,hit,mode,Settings.MAX_BLOCKS);
+            for(var t:plan.targets)boxes.add(new Outline(t.pos(),0xAA55EE88));
+            for(var pos:plan.blocked)boxes.add(new Outline(pos,0xDDF05252));
+            count=plan.targets.size();
         }
-        cached=List.copyOf(boxes);lastTarget=hit.getBlockPos();lastDirection=dir;lastLevel=mc.level;lastTool=tool.copy();lastStop=Settings.STOP_AT_OPENING;lastLength=Settings.LENGTH;lastRefresh=now;
+        cached=List.copyOf(boxes);
+        lastTarget=hit.getBlockPos();lastDirection=dir;lastLevel=mc.level;lastTool=tool.copy();
+        lastMode=mode;lastLength=Settings.LENGTH;lastRefresh=now;lastFace=hit.getDirection();lastLimit=Settings.MAX_BLOCKS;
+    }
+    @SubscribeEvent public static void hud(net.neoforged.neoforge.client.event.RenderGuiEvent.Post event){
+        Minecraft mc=Minecraft.getInstance();
+        if(!active(mc))return;
+        refresh(mc);
+        var g=event.getGuiGraphics();
+        var font=mc.font;
+        int x=8,y=g.guiHeight()/2-55;
+        g.fill(x-3,y-4,x+165,y+101,0xCF11161E);
+        for(int i=-2;i<=2;i++){
+            var mode=Settings.MODE.offset(i);
+            int row=y+14*(i+2);
+            if(i==0)g.fill(x-3,row-2,x+165,row+11,0x603F526A);
+            g.pose().pushPose();
+            g.pose().translate(x,row,0);
+            if(i==0)g.pose().scale(1.12f,1.12f,1);
+            g.drawString(font,(i==0?"> ":"  ")+mode.label,0,0,mode.color);
+            g.pose().popPose();
         }
+        var tool=mc.player.getMainHandItem();
+        boolean damage=tool.isDamageableItem()&&!mc.player.getAbilities().instabuild;
+        g.drawString(font,"Blocks "+count+"/"+Settings.MAX_BLOCKS, x,y+70,0xFFFFFF);
+        g.drawString(font,damage?"Est. durability ~"+count+" / "+(tool.getMaxDamage()-tool.getDamageValue()):"Durability cost 0",
+            x,y+80,damage&&count>=tool.getMaxDamage()-tool.getDamageValue()?0xFF8888:0xDDDDDD);
+        g.drawString(font,"Shift + Scroll to cycle",x,y+90,0xB4C8DC);
+    }
+    @SubscribeEvent public static void render(RenderLevelStageEvent e){
+        if(e.getStage()!=RenderLevelStageEvent.Stage.AFTER_LEVEL||!Settings.PREVIEW)return;
+        Minecraft mc=Minecraft.getInstance();
+        if(!active(mc))return;
+        refresh(mc);
         if(cached.isEmpty())return;
         Vec3 cam=e.getCamera().getPosition();
         Matrix4f mat=e.getModelViewMatrix();
