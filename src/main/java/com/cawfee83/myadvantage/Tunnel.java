@@ -32,6 +32,10 @@ public final class Tunnel {
         final int limit;
         final List<Excavation.Target> targets;
         final List<ItemStack> loot=new ArrayList<>();
+        final BlockState initial;
+        float progress;
+        int crack=-1;
+        boolean digging=true;
         int mined, phase;
         boolean boundary;
         int pendingDark=-1;
@@ -41,6 +45,7 @@ public final class Tunnel {
             this.limit=limit;
             level=p.serverLevel();
             start=hit.getBlockPos();
+            initial=level.getBlockState(start);
             direction=p.getDirection();
             tool=p.getMainHandItem();
             targets=mode.walkableTunnel()?List.of():new Excavation(p,hit,mode,limit).targets;
@@ -55,12 +60,50 @@ public final class Tunnel {
         return level.getBlockState(top).getCollisionShape(level,top).isEmpty()
             && level.getBlockState(feet).getCollisionShape(level,feet).isEmpty();
     }
-    static void start(ServerPlayer p,DigMode mode,int requested){
+    static void start(ServerPlayer p,DigMode mode,int requested,BlockPos target){
         if(jobs.containsKey(p.getUUID()) || !p.isAlive() || p.isSpectator() || !p.getAbilities().mayBuild || p.getMainHandItem().isEmpty())return;
         if(!(p.pick(p.blockInteractionRange(),0,false) instanceof BlockHitResult hit)||hit.getType()!=HitResult.Type.BLOCK)return;
         BlockPos pos=hit.getBlockPos();
         if(!accessible(p,p.serverLevel(),pos) || (mode.walkableTunnel()&&!accessible(p,p.serverLevel(),pos.below())))return;
-        jobs.put(p.getUUID(),new Job(p,hit,mode,Math.min(Settings.MAX_BLOCKS,Settings.cap(requested))));
+        var state=p.serverLevel().getBlockState(pos);
+        if(!pos.equals(target)||!Excavation.harvestable(p,p.serverLevel(),pos,state)
+                ||(mode.walkableTunnel()&&tunnelTorch(state)))return;
+        Job j=new Job(p,hit,mode,Math.min(Settings.MAX_BLOCKS,Settings.cap(requested)));
+        if(!mode.walkableTunnel()&&(j.targets.isEmpty()||!j.targets.getFirst().pos().equals(pos)))return;
+        jobs.put(p.getUUID(),j);
+    }
+
+    static void releaseAttack(ServerPlayer p){
+        Job j=jobs.get(p.getUUID());
+        if(j!=null&&j.digging)finish(p);
+    }
+
+    private static void cracks(ServerPlayer p,Job j,int stage){
+        if(j.crack==stage)return;
+        j.crack=stage;
+        // Use a distinct source so the miner also receives the crack overlay.
+        j.level.destroyBlockProgress(~p.getId(),j.start,stage);
+    }
+
+    private static boolean digFirst(ServerPlayer p,Job j){
+        if(!accessible(p,j.level,j.start)||j.level.getBlockState(j.start)!=j.initial
+                ||!(p.pick(p.blockInteractionRange(),0,false) instanceof BlockHitResult hit)
+                ||hit.getType()!=HitResult.Type.BLOCK||!j.start.equals(hit.getBlockPos())
+                ||!Excavation.harvestable(p,j.level,j.start,j.initial)){
+            finish(p);
+            return false;
+        }
+        float speed=p.getAbilities().instabuild?1.0F:j.initial.getDestroyProgress(p,j.level,j.start);
+        if(!(speed>0)){finish(p);return false;}
+        j.progress+=speed;
+        if(j.progress<1.0F){
+            cracks(p,j,(int)(j.progress*10));
+            if(!p.swinging)p.swing(net.minecraft.world.InteractionHand.MAIN_HAND,true);
+            return false;
+        }
+        cracks(p,j,-1);
+        j.digging=false;
+        return true;
     }
     static boolean accessible(ServerPlayer p,ServerLevel l,BlockPos pos){
         return l.hasChunkAt(pos)&&l.mayInteract(p,pos)&&l.getWorldBorder().isWithinBounds(pos)&&!l.isOutsideBuildHeight(pos);
@@ -92,6 +135,7 @@ public final class Tunnel {
     static void finish(ServerPlayer p){
         Job j=jobs.remove(p.getUUID());
         if(j==null)return;
+        cracks(p,j,-1);
         var level=p.serverLevel();
         for(var stack:j.loot){
             var item=new net.minecraft.world.entity.item.ItemEntity(level,p.getX(),p.getY()+0.1,p.getZ(),stack);
@@ -164,6 +208,7 @@ public final class Tunnel {
             notice(p,"Tool changed or broke.");
             finish(p);return;
         }
+        if(j.digging&&!digFirst(p,j))return;
         if(!nearby(p,j)){
             notice(p,"Too far from excavation.");
             finish(p);return;
