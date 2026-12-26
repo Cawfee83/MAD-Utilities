@@ -3,9 +3,6 @@ package com.cawfee83.myadvantage;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.tags.TagKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -27,7 +24,6 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 @EventBusSubscriber(modid=MyAdvantage.ID, bus=EventBusSubscriber.Bus.GAME)
 public final class Tunnel {
-    static final TagKey<Block> ORES=TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("c","ores"));
     private static final Map<UUID,Job> jobs=new HashMap<>();
     private static final Direction[] WALLS={Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
     private static final class Job {
