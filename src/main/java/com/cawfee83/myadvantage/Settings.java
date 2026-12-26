@@ -27,7 +27,8 @@ final class Settings {
         try {
             if(Files.exists(path)){try(var in=Files.newInputStream(path)){props.load(in);}}
             MODE=Boolean.parseBoolean(props.getProperty("stopAtOpening"))?DigMode.OPENING:DigMode.LONG;
-            try{MODE=DigMode.valueOf(props.getProperty("pattern",MODE.name()));}
+            String pattern=props.getProperty("pattern",MODE.name());
+            try{MODE="VEIN".equals(pattern)?DigMode.SHAPELESS:DigMode.valueOf(pattern);}
             catch(IllegalArgumentException ignored){}
             try{MAX_BLOCKS=cap(Integer.parseInt(props.getProperty("maxBlocks","64").trim()));}
             catch(NumberFormatException ignored){MAX_BLOCKS=64;}
@@ -37,7 +38,7 @@ final class Settings {
             PREVIEW=Boolean.parseBoolean(props.getProperty("excavationPreview","true"));
             TILLING=Boolean.parseBoolean(props.getProperty("areaTilling","true"));
             PLUG_LAVA=Boolean.parseBoolean(props.getProperty("automaticLavaPlugging","true"));
-            if(!props.containsKey("maxBlocks"))save();
+            if(!props.containsKey("maxBlocks")||"VEIN".equals(pattern))save();
         } catch(Exception e){com.mojang.logging.LogUtils.getLogger().warn("MyAdvantage settings load failed; using defaults",e);}
     }
 }

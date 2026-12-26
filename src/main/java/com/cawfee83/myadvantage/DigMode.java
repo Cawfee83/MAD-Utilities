@@ -4,7 +4,6 @@ enum DigMode {
     LONG("Mining Tunnel",0x55EE88),
     OPENING("Stop at Opening",0x58E9EF),
     BORE("Small Tunnel (1x1)",0x8BDFBF),
-    VEIN("Vein Mine",0xCB97FF),
     SHAPELESS("Shapeless",0xFFAA55),
     SMALL("Small Square (3x3)",0xFFEA68),
     LARGE("Large Square (5x5)",0x79B2FF),

@@ -51,16 +51,16 @@ final class Excavation {
                     if(!add(origin.relative(forward,i)))break;
                 }
             }
-            case VEIN,SHAPELESS -> connected(origin,mode);
+            case SHAPELESS -> connected(origin);
             case SMALL,LARGE -> square(origin,hit.getDirection(),mode==DigMode.SMALL?1:2);
             case DOWN,UP -> stairs(origin,p.getDirection(),mode==DigMode.UP?1:-1);
             default -> throw new IllegalArgumentException("Use tunnel traversal");
         }
     }
-    private void connected(BlockPos start,DigMode mode){
+    private void connected(BlockPos start){
         var first=level.getBlockState(start);
         if(first.isAir())return;
-        if(mode==DigMode.VEIN&&!first.is(Tunnel.ORES)){blocked.add(start);return;}
+        boolean ore=first.is(Tunnel.ORES);
         var queue=new ArrayDeque<BlockPos>();
         var seen=new HashSet<BlockPos>();
         queue.add(start);
@@ -71,6 +71,14 @@ final class Excavation {
             for(var d:Direction.values()){
                 var next=pos.relative(d);
                 if(seen.add(next))queue.add(next);
+            }
+            // Keep face neighbors first, then add the 12 edges and 8 corners for ores.
+            if(ore){
+                for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){
+                    if(Math.abs(x)+Math.abs(y)+Math.abs(z)<2)continue;
+                    var next=pos.offset(x,y,z);
+                    if(seen.add(next))queue.add(next);
+                }
             }
         }
     }
