@@ -92,7 +92,7 @@ public final class Tunnel {
         }}
     }
     // Remove first so overlapping termination events cannot pay out twice.
-    private static void finish(ServerPlayer p){
+    static void finish(ServerPlayer p){
         Job j=jobs.remove(p.getUUID());
         if(j==null)return;
         var level=p.serverLevel();

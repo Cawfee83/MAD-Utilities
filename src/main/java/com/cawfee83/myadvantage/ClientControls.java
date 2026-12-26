@@ -22,6 +22,32 @@ public final class ClientControls {
     @EventBusSubscriber(modid = MyAdvantage.ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
     public static final class Ticks {
         private static boolean sent;
+        // Releasing attack re-arms the next click, but only releasing the
+        // excavation binding ends the current hold, even between clicks.
+        private static boolean requestedThisHold;
+
+        private static void release(Minecraft mc) {
+            sent = false;
+            if (!requestedThisHold) return;
+            requestedThisHold = false;
+            if (mc.player != null && mc.getConnection() != null) {
+                PacketDistributor.sendToServer(StopExcavation.INSTANCE);
+            }
+        }
+
+        @SubscribeEvent public static void keyUp(net.neoforged.neoforge.client.event.InputEvent.Key event) {
+            if (event.getAction() != GLFW.GLFW_RELEASE) return;
+            Minecraft mc = Minecraft.getInstance();
+            if (EXCAVATE.matches(event.getKey(), event.getScanCode())) release(mc);
+            if (mc.options.keyAttack.matches(event.getKey(), event.getScanCode())) sent = false;
+        }
+
+        @SubscribeEvent public static void mouseUp(net.neoforged.neoforge.client.event.InputEvent.MouseButton.Post event) {
+            if (event.getAction() != GLFW.GLFW_RELEASE) return;
+            Minecraft mc = Minecraft.getInstance();
+            if (EXCAVATE.matchesMouse(event.getButton())) release(mc);
+            if (mc.options.keyAttack.matchesMouse(event.getButton())) sent = false;
+        }
 
         private static int saveDelay;
         @SubscribeEvent public static void scroll(net.neoforged.neoforge.client.event.InputEvent.MouseScrollingEvent event) {
@@ -38,11 +64,17 @@ public final class ClientControls {
             if (!event.isAttack() || mc.player == null || mc.screen != null || !EXCAVATE.isDown() || !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit) || hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) return;
             event.setCanceled(true);
             event.setSwingHand(false);
-            if (!sent) { sent = true; PacketDistributor.sendToServer(new TunnelRequest(Settings.MODE,Settings.MAX_BLOCKS)); }
+            if (!sent) {
+                sent = true;
+                requestedThisHold = true;
+                PacketDistributor.sendToServer(new TunnelRequest(Settings.MODE,Settings.MAX_BLOCKS));
+            }
         }
         @SubscribeEvent public static void tick(ClientTickEvent.Post event) {
             Minecraft mc = Minecraft.getInstance();
-            if (!mc.options.keyAttack.isDown() || !EXCAVATE.isDown()) sent = false;
+            // Also handle missed release events on focus loss or screen changes.
+            if (!EXCAVATE.isDown() || mc.screen != null || !mc.isWindowActive() || mc.player == null) release(mc);
+            if (!mc.options.keyAttack.isDown()) sent = false;
             if(saveDelay>0 && (!EXCAVATE.isDown() || --saveDelay==0)){
                 saveDelay=0;
                 try{Settings.save();}

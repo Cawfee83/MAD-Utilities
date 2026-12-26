@@ -12,7 +12,11 @@ public final class MyAdvantage {
         Settings.load();
     }
     private void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("3").playToServer(TunnelRequest.TYPE, TunnelRequest.CODEC, (message, context) -> {
+        var excavation = event.registrar("4");
+        excavation.playToServer(StopExcavation.TYPE, StopExcavation.CODEC, (message, context) -> {
+            if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) Tunnel.finish(player);
+        });
+        excavation.playToServer(TunnelRequest.TYPE, TunnelRequest.CODEC, (message, context) -> {
             if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) Tunnel.start(player,message.mode(),message.limit());
         });
         event.registrar("1").playToServer(TorchRequest.TYPE, TorchRequest.CODEC, (message, context) -> {
