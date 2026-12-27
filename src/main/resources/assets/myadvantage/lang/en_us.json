@@ -1,1 +1,11 @@
-{"key.myadvantage.excavate":"Excavate and show patterns","key.categories.myadvantage":"MyAdvantage","key.myadvantage.quick_torch":"Quick Torch","message.myadvantage.no_torches":"No torches available"}
+{
+  "key.myadvantage.excavate": "Excavate and show patterns",
+  "key.categories.myadvantage": "MyAdvantage",
+  "key.myadvantage.quick_torch": "Quick Torch",
+  "message.myadvantage.no_torches": "No torches available",
+  "myadvantage.transfer.put": "Transfer to Storage\nClick: Matching items\nShift-click: All items\nLeaves the hotbar alone",
+  "myadvantage.transfer.take": "Transfer to Inventory\nClick: Matching items\nShift-click: All items\nLeaves the hotbar alone",
+  "myadvantage.transfer.nearby": "Deposit matching items nearby\nOpen storage first, then chests and barrels within 8 blocks\nAlways skips the hotbar and unmatched items",
+  "myadvantage.transfer.none": "No matching storage with room nearby",
+  "myadvantage.transfer.moved": "Deposited %s items"
+}

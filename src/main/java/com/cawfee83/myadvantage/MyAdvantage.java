@@ -12,6 +12,7 @@ public final class MyAdvantage {
         Settings.load();
     }
     private void registerPayloads(RegisterPayloadHandlersEvent event) {
+        TransferRequest.register(event.registrar("1"));
         var excavation = event.registrar("6");
         excavation.playToServer(ReleaseAttack.TYPE, ReleaseAttack.CODEC, (message, context) -> {
             if (context.player() instanceof net.minecraft.server.level.ServerPlayer player) Tunnel.releaseAttack(player);
