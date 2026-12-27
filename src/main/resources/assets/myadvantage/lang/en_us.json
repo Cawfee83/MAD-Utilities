@@ -7,5 +7,6 @@
   "myadvantage.transfer.take": "Transfer to Inventory\nClick: Matching items\nShift-click: All items\nLeaves the hotbar alone",
   "myadvantage.transfer.nearby": "Deposit matching items nearby\nOpen storage first, then chests and barrels within 8 blocks\nAlways skips the hotbar and unmatched items",
   "myadvantage.transfer.none": "No matching storage with room nearby",
-  "myadvantage.transfer.moved": "Deposited %s items"
+  "myadvantage.transfer.moved": "Deposited %s items",
+  "myadvantage.transfer.inventory_nearby": "Deposit matching items in nearby chests and barrels (8 blocks)\nSkips the hotbar, equipment and crafting slots"
 }

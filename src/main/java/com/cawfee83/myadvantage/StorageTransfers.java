@@ -35,19 +35,26 @@ final class StorageTransfers {
     static void run(ServerPlayer player,TransferRequest request){
         var menu=player.containerMenu;
         int n=storageSize(menu);
-        if(n==0||menu.containerId!=request.menuId()||!valid(player,menu))return;
+        boolean personal=menu==player.inventoryMenu;
+        if(personal&&request.action()!=NEARBY)return;
+        if((!personal&&n==0)||menu.containerId!=request.menuId()||!valid(player,menu))return;
         long now=player.serverLevel().getGameTime();
         if(now<next.getOrDefault(player,Long.MIN_VALUE))return;
         var action=request.action();
         next.put(player,now+(action==NEARBY?8:2));
-        var storage=menu.slots.subList(0,n);
-        // A server can use a chest menu for a virtual shop or other custom UI.
-        var opened=storage.getFirst().container;
-        if(!(opened instanceof ChestBlockEntity || opened instanceof BarrelBlockEntity ||
-             opened instanceof CompoundContainer || opened instanceof ShulkerBoxBlockEntity ||
-             opened instanceof PlayerEnderChestContainer))return;
-        // Do not touch the hotbar, armor, offhand or crafting slots.
-        var inventory=menu.slots.subList(n,n+27);
+        List<Slot> storage,inventory;
+        if(personal){
+            storage=List.of();
+            inventory=menu.slots.subList(InventoryMenu.INV_SLOT_START,InventoryMenu.INV_SLOT_END);
+        }else{
+            storage=menu.slots.subList(0,n);
+            // A server can use a chest menu for a virtual shop or other custom UI.
+            var opened=storage.getFirst().container;
+            if(!(opened instanceof ChestBlockEntity || opened instanceof BarrelBlockEntity ||
+                 opened instanceof CompoundContainer || opened instanceof ShulkerBoxBlockEntity ||
+                 opened instanceof PlayerEnderChestContainer))return;
+            inventory=menu.slots.subList(n,n+27);
+        }
         for(var slot:inventory)if(slot.container!=player.getInventory())return;
         if(action==NEARBY){
             int moved=nearby(player,menu,inventory,storage);
@@ -118,7 +125,7 @@ final class StorageTransfers {
             &&valid(p,menu)&&!be.isRemoved()&&level.getBlockEntity(pos)==be;
     }
     private static int nearby(ServerPlayer p,AbstractContainerMenu menu,List<Slot> inventory,List<Slot> storage){
-        int total=move(p,inventory,storage,false);
+        int total=storage.isEmpty()?0:move(p,inventory,storage,false);
         if(inventory.stream().noneMatch(Slot::hasItem))return total;
         ServerLevel level=p.serverLevel();
         var center=p.blockPosition();
@@ -135,7 +142,7 @@ final class StorageTransfers {
             }
         positions.sort(Comparator.comparingDouble((BlockPos pos)->p.distanceToSqr(Vec3.atCenterOf(pos))).thenComparingLong(pos->pos.asLong()));
         var visited=new HashSet<BlockPos>();
-        Container opened=storage.getFirst().container;
+        Container opened=storage.isEmpty()?null:storage.getFirst().container;
         for(var pos:positions){
             if(!valid(p,menu)||p.serverLevel()!=level||inventory.stream().noneMatch(Slot::hasItem))break;
             if(!visited.add(pos)||!level.hasChunkAt(pos))continue;

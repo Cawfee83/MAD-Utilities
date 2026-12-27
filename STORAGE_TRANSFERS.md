@@ -1,6 +1,8 @@
-# Storage transfers • 0.6.12
+# Storage transfers • 0.6.13
 
 Use the same Utilities build on the server and clients. Existing MyAdvantage settings and mod ID are unchanged.
+
+Press E in survival and click the blue button below the crafting output to deposit matching items directly into nearby storage. It uses the 27 main inventory slots only. Shift has no extra effect. The button follows the inventory when the recipe book moves it.
 
 Open a vanilla chest, barrel, Ender chest or shulker box with an empty cursor. The label strip above the main inventory contains three buttons.
 

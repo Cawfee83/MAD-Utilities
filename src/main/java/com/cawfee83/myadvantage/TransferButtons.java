@@ -7,6 +7,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
 import net.minecraft.client.gui.screens.inventory.ShulkerBoxScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -19,6 +20,13 @@ import static com.cawfee83.myadvantage.TransferRequest.Action.*;
 public final class TransferButtons {
     @SubscribeEvent public static void init(ScreenEvent.Init.Post event){
         if(!(event.getScreen() instanceof AbstractContainerScreen<?> screen))return;
+        if(screen instanceof InventoryScreen inventory){
+            var button=new Arrow(0,0,"inventory_nearby",0xff69dcff,false,
+                b->send(inventory.getMenu().containerId,NEARBY));
+            position(inventory,button);
+            event.addListener(button);
+            return;
+        }
         if(screen.getClass()!=ContainerScreen.class && screen.getClass()!=ShulkerBoxScreen.class)return;
         var menu=screen.getMenu();
         int count=StorageTransfers.storageSize(menu);
@@ -30,6 +38,16 @@ public final class TransferButtons {
         event.addListener(new Arrow(x+16,y,"take",0xffff7265,true,b->send(menu.containerId,Screen.hasShiftDown()?TAKE_ALL:TAKE_MATCHING)));
         event.addListener(new Arrow(x+32,y,"nearby",0xff69dcff,false,b->send(menu.containerId,NEARBY)));
     }
+    // Opening the recipe book can shift the inventory without another init.
+    @SubscribeEvent public static void beforeRender(ScreenEvent.Render.Pre event){
+        if(event.getScreen() instanceof InventoryScreen screen){
+            for(var child:screen.children())if(child instanceof Arrow arrow)position(screen,arrow);
+        }
+    }
+    private static void position(InventoryScreen screen,Arrow button){
+        button.setPosition(screen.getGuiLeft()+153,screen.getGuiTop()+65);
+        button.visible=screen.width>=379||!screen.getRecipeBookComponent().isVisible();
+    }
     private static void send(int id,TransferRequest.Action action){
         PacketDistributor.sendToServer(new TransferRequest(id,action));
     }
@@ -38,7 +56,7 @@ public final class TransferButtons {
         private final boolean down, nearby;
         Arrow(int x,int y,String name,int color,boolean down,OnPress click){
             super(x,y,15,12,Component.translatable("myadvantage.transfer."+name),click,DEFAULT_NARRATION);
-            this.color=color; this.down=down; nearby=name.equals("nearby");
+            this.color=color; this.down=down; nearby=name.endsWith("nearby");
             setTooltip(Tooltip.create(getMessage()));
         }
         @Override protected void renderWidget(GuiGraphics g,int mouseX,int mouseY,float partial){
