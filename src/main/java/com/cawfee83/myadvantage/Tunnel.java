@@ -28,6 +28,11 @@ public final class Tunnel {
     private static final Direction[] WALLS={Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST};
     private static final class Job {
         final ServerLevel level; final BlockPos start; final Direction direction; final ItemStack tool;
+        final boolean emptyHand;
+        boolean sameHand(ServerPlayer player){
+            var held=player.getMainHandItem();
+            return emptyHand ? player.isCreative() && held.isEmpty() : held==tool && !tool.isEmpty();
+        }
         final DigMode mode;
         final int limit;
         final List<Excavation.Target> targets;
@@ -47,7 +52,7 @@ public final class Tunnel {
             start=hit.getBlockPos();
             initial=level.getBlockState(start);
             direction=p.getDirection();
-            tool=p.getMainHandItem();
+            tool=p.getMainHandItem();emptyHand=tool.isEmpty();
             targets=mode.walkableTunnel()?List.of():new Excavation(p,hit,mode,limit).targets;
         }
         BlockPos top(int i){return start.relative(direction,i);}
@@ -61,7 +66,7 @@ public final class Tunnel {
             && level.getBlockState(feet).getCollisionShape(level,feet).isEmpty();
     }
     static void start(ServerPlayer p,DigMode mode,int requested,BlockPos target){
-        if(jobs.containsKey(p.getUUID()) || !p.isAlive() || p.isSpectator() || !p.getAbilities().mayBuild || p.getMainHandItem().isEmpty())return;
+        if(jobs.containsKey(p.getUUID()) || !p.isAlive() || p.isSpectator() || !p.getAbilities().mayBuild || (!p.isCreative() && p.getMainHandItem().isEmpty()))return;
         if(!(p.pick(p.blockInteractionRange(),0,false) instanceof BlockHitResult hit)||hit.getType()!=HitResult.Type.BLOCK)return;
         BlockPos pos=hit.getBlockPos();
         if(!accessible(p,p.serverLevel(),pos) || (mode.walkableTunnel()&&!accessible(p,p.serverLevel(),pos.below())))return;
@@ -167,7 +172,7 @@ public final class Tunnel {
         p.displayClientMessage(Component.literal("MyAdvantage: "+text),true);
     }
     private static boolean ready(ServerPlayer p,Job j){
-        return j.mined<j.limit&&p.getMainHandItem()==j.tool&&!j.tool.isEmpty();
+        return j.mined<j.limit&&j.sameHand(p);
     }
     private static void advanceTunnel(ServerPlayer p,Job j){
         BlockPos top=j.top(j.index);
@@ -204,7 +209,7 @@ public final class Tunnel {
         if(!p.isAlive()||p.isSpectator()||!p.getAbilities().mayBuild||p.serverLevel()!=j.level){
             finish(p);return;
         }
-        if(p.getMainHandItem()!=j.tool||j.tool.isEmpty()){
+        if(!j.sameHand(p)){
             notice(p,"Tool changed or broke.");
             finish(p);return;
         }
