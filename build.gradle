@@ -188,3 +188,5 @@ idea {
         downloadJavadoc = true
     }
 }
+
+apply from: 'gradle/verify-mad-textures.gradle'
