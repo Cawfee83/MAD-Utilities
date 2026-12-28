@@ -190,3 +190,5 @@ idea {
 }
 
 apply from: 'gradle/verify-mad-textures.gradle'
+
+apply from: 'gradle/mad-qa.gradle'
